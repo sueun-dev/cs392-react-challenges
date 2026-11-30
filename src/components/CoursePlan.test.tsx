@@ -52,4 +52,32 @@ describe('CoursePlan notes', () => {
     renderPlan();
     expect(screen.getByRole('button', { name: 'Course plan (2)' })).toBeInTheDocument();
   });
+
+  it('offers a calendar file only when courses are planned', () => {
+    renderPlan([]);
+    expect(screen.queryByRole('button', { name: 'Export calendar (.ics)', hidden: true })).not.toBeInTheDocument();
+  });
+
+  it('downloads the plan as an .ics file', () => {
+    const createObjectURL = vi.fn(() => 'blob:plan');
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', { ...URL, createObjectURL, revokeObjectURL });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    renderPlan();
+    fireEvent.click(screen.getByRole('button', { name: 'Export calendar (.ics)', hidden: true }));
+
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(click).toHaveBeenCalledTimes(1);
+    expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('course-plan.ics');
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:plan');
+
+    click.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it('names the courses that cannot go into the calendar file', () => {
+    renderPlan([...planned, ['x', { ...intro, number: '999', meets: 'TBA' }]]);
+    expect(screen.getByText(/Not in the calendar file: Fall CS 999 \(no meeting time\)/)).toBeInTheDocument();
+  });
 });

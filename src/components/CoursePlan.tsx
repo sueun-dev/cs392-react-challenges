@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import type { CourseNotes } from '../courseNotes';
+import { buildCalendarExport, downloadCalendar } from '../icsExport';
 import type { Course } from '../schedule';
 import PlanNote from './PlanNote';
 import SegmentedControl from './SegmentedControl';
@@ -35,6 +36,7 @@ const PlanList = ({ courses, notes, onNoteChange }: PlanProps) => (
 const CoursePlan = ({ courses, notes, onNoteChange }: PlanProps) => {
   const dialog = useRef<HTMLDialogElement>(null);
   const [view, setView] = useState<PlanView>('list');
+  const { exported, skipped } = buildCalendarExport(courses);
 
   return (
     <>
@@ -60,7 +62,19 @@ const CoursePlan = ({ courses, notes, onNoteChange }: PlanProps) => {
                 : <PlanList courses={courses} notes={notes} onNoteChange={onNoteChange} />}
             </>
           )}
-          <div className="plan-footer flex justify-end">
+          {skipped.length > 0 && (
+            <p className="week-note">
+              Not in the calendar file: {skipped.map(({ label, reason }) => `${label} (${reason})`).join(', ')}.
+            </p>
+          )}
+          <div className="plan-footer flex justify-end gap-2">
+            {courses.length > 0 && (
+              <button type="button" className="action-button" data-variant="secondary"
+                disabled={exported === 0}
+                onClick={() => downloadCalendar(buildCalendarExport(courses).text, 'course-plan.ics')}>
+                Export calendar (.ics)
+              </button>
+            )}
             <button type="button" className="action-button"
               onClick={() => dialog.current?.close()}>
               Close
