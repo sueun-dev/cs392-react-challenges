@@ -85,14 +85,16 @@ const PageMessage = ({ role, children }: { role: 'status' | 'alert'; children: s
 );
 
 const App = () => {
-  const [schedule, isLoading, queryError] = useDataQuery('/');
+  const [title, isTitleLoading, titleError] = useDataQuery('/title');
+  const [courses, isCoursesLoading, coursesError] = useDataQuery('/courses');
   const user = useAuthState();
   const [isAdmin, isAdminLoading] = useIsAdmin(user);
+  const schedule = { title, courses };
 
-  if (isLoading || user === undefined || isAdminLoading) {
+  if (isTitleLoading || isCoursesLoading || user === undefined || isAdminLoading) {
     return <PageMessage role="status">Loading courses...</PageMessage>;
   }
-  if (queryError || !isSchedule(schedule)) {
+  if (titleError || coursesError || !isSchedule(schedule)) {
     return <PageMessage role="alert">Could not load courses.</PageMessage>;
   }
 

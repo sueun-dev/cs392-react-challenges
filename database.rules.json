@@ -1,7 +1,10 @@
 {
   "rules": {
-    ".read": true,
+    "title": {
+      ".read": true
+    },
     "courses": {
+      ".read": true,
       "$courseId": {
         ".write": "auth != null && root.child('admins').child(auth.uid).exists() && newData.exists()",
         ".validate": "newData.hasChildren(['term', 'number', 'meets', 'title'])",
@@ -10,6 +13,11 @@
         "meets": { ".validate": "newData.isString()" },
         "title": { ".validate": "newData.isString()" },
         "$other": { ".validate": false }
+      }
+    },
+    "admins": {
+      "$uid": {
+        ".read": "$uid === 'guest' || (auth != null && auth.uid === $uid)"
       }
     }
   }

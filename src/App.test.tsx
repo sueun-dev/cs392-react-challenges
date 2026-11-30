@@ -10,6 +10,15 @@ const firebase = vi.hoisted(() => ({
   signInWithGoogle: vi.fn(),
   signOutUser: vi.fn(),
   updateData: vi.fn(),
+  data: {
+    '/title': 'CS Courses',
+    '/courses': {
+      f101: { term: 'Fall', number: '101', meets: 'MWF 11:00-11:50', title: 'Intro to Computing' },
+      f102: { term: 'Fall', number: '102', meets: 'MW 11:30-12:20', title: 'Programming' },
+      f103: { term: 'Fall', number: '103', meets: 'TuTh 9:00-10:20', title: 'Data' },
+      w110: { term: 'Winter', number: '110', meets: 'MWF 11:00-11:50', title: 'Systems' },
+    },
+  } as Record<string, unknown>,
 }));
 
 vi.mock('./utilities/firebase', () => ({
@@ -18,15 +27,7 @@ vi.mock('./utilities/firebase', () => ({
   updateData: firebase.updateData,
   useAuthState: () => firebase.user,
   useIsAdmin: () => [firebase.isAdmin, false],
-  useDataQuery: () => [{
-    title: 'CS Courses',
-    courses: {
-      f101: { term: 'Fall', number: '101', meets: 'MWF 11:00-11:50', title: 'Intro to Computing' },
-      f102: { term: 'Fall', number: '102', meets: 'MW 11:30-12:20', title: 'Programming' },
-      f103: { term: 'Fall', number: '103', meets: 'TuTh 9:00-10:20', title: 'Data' },
-      w110: { term: 'Winter', number: '110', meets: 'MWF 11:00-11:50', title: 'Systems' },
-    },
-  }, false, undefined],
+  useDataQuery: (path: string) => [firebase.data[path], false, undefined],
 }));
 
 const signedInUser = { displayName: 'Sueun Cho', email: 'sueun@example.com' } as User;
