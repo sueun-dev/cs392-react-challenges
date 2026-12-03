@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { CourseNotes } from '../courseNotes';
-import { buildCalendarExport, downloadCalendar } from '../icsExport';
+import { academicYear, buildCalendarExport, downloadCalendar } from '../icsExport';
 import type { Course } from '../schedule';
 import PlanNote from './PlanNote';
 import SegmentedControl from './SegmentedControl';
@@ -61,6 +61,11 @@ const CoursePlan = ({ courses, notes, onNoteChange }: PlanProps) => {
                 ? <WeekCalendar courses={courses} />
                 : <PlanList courses={courses} notes={notes} onNoteChange={onNoteChange} />}
             </>
+          )}
+          {courses.length > 0 && (
+            <p className="week-note">
+              The calendar file uses Northwestern {academicYear} quarter dates.
+            </p>
           )}
           {skipped.length > 0 && (
             <p className="week-note">

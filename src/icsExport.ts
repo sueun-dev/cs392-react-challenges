@@ -1,18 +1,38 @@
-import { parseMeeting, type DayCode } from './meetings';
+import { parseMeeting, type DayCode, type Meeting } from './meetings';
 import { termOrder, type Course } from './schedule';
 
-type TermDates = { first: string; last: string; noClasses: string[] };
+type Recess = { from: string; until: string };
+
+type TermDates = { first: string; last: string; recesses: Recess[] };
+
+export const academicYear = '2018-19';
 
 export const termDates: Record<string, TermDates> = {
-  Fall: { first: '2018-09-25', last: '2018-12-07', noClasses: ['2018-11-22', '2018-11-23'] },
-  Winter: { first: '2019-01-07', last: '2019-03-15', noClasses: ['2019-01-21'] },
-  Spring: { first: '2019-04-02', last: '2019-06-07', noClasses: ['2019-05-27'] },
+  Fall: {
+    first: '2018-09-27',
+    last: '2018-12-08',
+    recesses: [{ from: '2018-11-21T18:00', until: '2018-11-26T08:00' }],
+  },
+  Winter: {
+    first: '2019-01-07',
+    last: '2019-03-16',
+    recesses: [{ from: '2019-01-21T00:00', until: '2019-01-22T00:00' }],
+  },
+  Spring: {
+    first: '2019-04-01',
+    last: '2019-06-08',
+    recesses: [{ from: '2019-05-27T00:00', until: '2019-05-28T00:00' }],
+  },
 };
 
 const weekdayIndex: Record<DayCode, number> = { Su: 0, M: 1, Tu: 2, W: 3, Th: 4, F: 5, Sa: 6 };
 const icsDay: Record<DayCode, string> = { Su: 'SU', M: 'MO', Tu: 'TU', W: 'WE', Th: 'TH', F: 'FR', Sa: 'SA' };
 const timeZone = 'America/Chicago';
-const dayMs = 24 * 60 * 60 * 1000;
+const minuteMs = 60 * 1000;
+const dayMs = 24 * 60 * minuteMs;
+const standardOffsetMs = 6 * 60 * minuteMs;
+const firstLineBytes = 75;
+const nextLineBytes = 74;
 
 const chicagoZone = [
   'BEGIN:VTIMEZONE',
@@ -34,37 +54,61 @@ const chicagoZone = [
   'END:VTIMEZONE',
 ];
 
-const toDate = (isoDay: string) => new Date(`${isoDay}T00:00:00Z`);
+const wallClock = (dateTime: string) => new Date(`${dateTime}Z`).getTime();
+
+const dayStart = (day: string) => wallClock(`${day}T00:00`);
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
 const dayStamp = (date: Date) =>
   `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}`;
 
-const timeStamp = (minutes: number) => `${pad(Math.floor(minutes / 60))}${pad(minutes % 60)}00`;
+const clockStamp = (date: Date) =>
+  `${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}`;
 
-const utcStamp = (date: Date) =>
-  `${dayStamp(date)}T${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
+const localStamp = (time: number) => {
+  const date = new Date(time);
+  return `${dayStamp(date)}T${clockStamp(date)}`;
+};
+
+const utcStamp = (time: number) => `${localStamp(time)}Z`;
 
 const escapeText = (text: string) =>
   text.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 
+const encoder = new TextEncoder();
+
 const foldLine = (line: string) => {
   const parts: string[] = [];
-  let rest = line;
-  while (rest.length > 74) {
-    parts.push(rest.slice(0, 74));
-    rest = rest.slice(74);
+  let part = '';
+  let size = 0;
+  let limit = firstLineBytes;
+
+  for (const character of line) {
+    const bytes = encoder.encode(character).length;
+    if (size + bytes > limit) {
+      parts.push(part);
+      part = '';
+      size = 0;
+      limit = nextLineBytes;
+    }
+    part += character;
+    size += bytes;
   }
-  parts.push(rest);
+  parts.push(part);
   return parts.join('\r\n ');
 };
 
-const firstMeetingDay = (first: string, days: DayCode[]) => {
-  const start = toDate(first);
-  const wanted = days.map(day => weekdayIndex[day]);
-  const offset = [0, 1, 2, 3, 4, 5, 6].find(step => wanted.includes((start.getUTCDay() + step) % 7)) ?? 0;
-  return new Date(start.getTime() + offset * dayMs);
+const meetsOn = (meeting: Meeting, day: number) =>
+  meeting.days.some(code => weekdayIndex[code] === new Date(day).getUTCDay());
+
+const classStarts = (meeting: Meeting, from: number, until: number) => {
+  const starts: number[] = [];
+  for (let day = Math.floor(from / dayMs) * dayMs; day < until; day += dayMs) {
+    const start = day + meeting.start * minuteMs;
+    if (meetsOn(meeting, day) && start >= from && start < until) starts.push(start);
+  }
+  return starts;
 };
 
 export type SkippedCourse = { courseId: string; label: string; reason: string };
@@ -78,23 +122,26 @@ const courseEvent = (courseId: string, course: Course, now: Date): string[] | st
   const meeting = parseMeeting(course.meets);
   if (!meeting) return 'no meeting time';
 
-  const start = firstMeetingDay(dates.first, meeting.days);
-  const until = new Date(toDate(dates.last).getTime() + dayMs + 5 * 60 * 60 * 1000 - 1000);
-  const skippedDays = dates.noClasses
-    .map(toDate)
-    .filter(day => meeting.days.some(code => weekdayIndex[code] === day.getUTCDay()))
-    .map(day => `${dayStamp(day)}T${timeStamp(meeting.start)}`);
+  const termEnd = dayStart(dates.last) + dayMs;
+  const [first] = classStarts(meeting, dayStart(dates.first), termEnd);
+  if (first === undefined) return `no class days in ${course.term}`;
+
+  const length = (meeting.end - meeting.start) * minuteMs;
+  const lastDayStart = dayStart(dates.last) + meeting.start * minuteMs;
+  const cancelled = dates.recesses
+    .flatMap(({ from, until }) => classStarts(meeting, wallClock(from), wallClock(until)))
+    .filter(start => start >= first && start < termEnd);
 
   return [
     'BEGIN:VEVENT',
     `UID:${courseId}-${course.term.toLowerCase()}@cs392-react-challenges`,
-    `DTSTAMP:${utcStamp(now)}`,
-    `DTSTART;TZID=${timeZone}:${dayStamp(start)}T${timeStamp(meeting.start)}`,
-    `DTEND;TZID=${timeZone}:${dayStamp(start)}T${timeStamp(meeting.end)}`,
-    `RRULE:FREQ=WEEKLY;BYDAY=${meeting.days.map(day => icsDay[day]).join(',')};UNTIL=${utcStamp(until)}`,
-    ...(skippedDays.length > 0 ? [`EXDATE;TZID=${timeZone}:${skippedDays.join(',')}`] : []),
+    `DTSTAMP:${utcStamp(now.getTime())}`,
+    `DTSTART;TZID=${timeZone}:${localStamp(first)}`,
+    `DTEND;TZID=${timeZone}:${localStamp(first + length)}`,
+    `RRULE:FREQ=WEEKLY;BYDAY=${meeting.days.map(day => icsDay[day]).join(',')};UNTIL=${utcStamp(lastDayStart + standardOffsetMs)}`,
+    ...(cancelled.length > 0 ? [`EXDATE;TZID=${timeZone}:${cancelled.map(localStamp).join(',')}`] : []),
     `SUMMARY:${escapeText(`CS ${course.number}: ${course.title}`)}`,
-    `DESCRIPTION:${escapeText(`${course.term} quarter, meets ${course.meets}`)}`,
+    `DESCRIPTION:${escapeText(`${course.term} quarter ${academicYear}, meets ${course.meets}`)}`,
     'END:VEVENT',
   ];
 };
